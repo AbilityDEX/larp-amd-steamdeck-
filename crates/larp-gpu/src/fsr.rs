@@ -397,6 +397,35 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                     None => ffx::Resource::NONE,
                 };
             }
+            // Opt-in isolation tests: change one temporal input at a time.
+            static DIAG: OnceLock<bool> = OnceLock::new();
+            static EXPOSURE: OnceLock<bool> = OnceLock::new();
+            static RESET: OnceLock<bool> = OnceLock::new();
+            static SAMPLES: AtomicU64 = AtomicU64::new(0);
+            let enabled = |key: &str| std::env::var(key).ok().as_deref() == Some("1");
+            if *EXPOSURE.get_or_init(|| enabled("LARP_FSR_UNIT_PREEXPOSURE")) {
+                d.pre_exposure = 1.0;
+            }
+            if *RESET.get_or_init(|| enabled("LARP_FSR_RESET_HISTORY")) {
+                d.reset = 1;
+            }
+            if *DIAG.get_or_init(|| enabled("LARP_FSR_DIAGNOSTICS")) {
+                let sample = SAMPLES.fetch_add(1, Relaxed);
+                if sample < 8 || sample % 300 == 0 {
+                    tracing::info!(sample, ctx_flags, render = ?d.render, upscale = ?d.upscale,
+                        jitter = ?d.jitter, vectors_scale = ?d.vectors_scale,
+                        pre_exposure = d.pre_exposure, title_pre_exposure = title.pre_exposure,
+                        frame_ms = d.frame_ms, reset = d.reset, planes = ?d.planes,
+                        fov = d.fov, meters = d.meters, flags = d.flags,
+                        "FSR diagnostic: dispatch inputs");
+                    for (i, resource) in d.resources.iter().enumerate() {
+                        tracing::info!(i, title_desc = ?title.resources[i].description,
+                            host_desc = ?resource.description, title_state = title.resources[i].state,
+                            host_state = resource.state, present = !resource.resource.is_null(),
+                            "FSR diagnostic: resource mapping");
+                    }
+                }
+            }
             let sharpness = crate::sharpen::strength();
             d.sharpen = u8::from(sharpness > 0.0);
             d.sharpness = sharpness;
