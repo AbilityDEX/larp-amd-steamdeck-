@@ -1,0 +1,26 @@
+name: Steam Deck test build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'crates/**'
+      - '.github/workflows/steamdeck-test.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate Windows SDK DXC
+        shell: pwsh
+        run: |
+          $dxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter dxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if ($dxc) { $dxc.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+      - name: Build
+        run: cargo build --release -p larp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-steamdeck-test
+          path: target/release/larp.exe
+          if-no-files-found: error
